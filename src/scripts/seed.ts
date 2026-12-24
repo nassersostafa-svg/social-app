@@ -7,7 +7,7 @@
  * into uploads/seed so the repository stays text-only.
  */
 import { deflateSync } from 'node:zlib';
-import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import mongoose, { Types } from 'mongoose';
 import { config } from 'dotenv';
@@ -66,33 +66,177 @@ const chunk = (type: string, data: Buffer): Buffer => {
 
 type Rgb = [number, number, number];
 
+const clampChannel = (value: number): number => Math.max(0, Math.min(255, Math.round(value)));
+const mix = (a: number, b: number, t: number): number => a + (b - a) * t;
+const mixRgb = (a: Rgb, b: Rgb, t: number): Rgb => [mix(a[0], b[0], t), mix(a[1], b[1], t), mix(a[2], b[2], t)];
+const smoothstep = (edge0: number, edge1: number, value: number): number => {
+  const t = Math.max(0, Math.min(1, (value - edge0) / (edge1 - edge0)));
+  return t * t * (3 - 2 * t);
+};
+
 const hash = (x: number, y: number, seed: number): number => {
   let h = x * 374761393 + y * 668265263 + seed * 1442695040888963407;
   h = (h ^ (h >>> 13)) * 1274126177;
   return ((h ^ (h >>> 16)) >>> 0) / 4294967295;
 };
 
-/** A calm two-tone gradient with a soft light and a little grain. */
-const gradientPng = (width: number, height: number, from: Rgb, to: Rgb, seed: number): Buffer => {
+// frames are 3:2, so horizontal distances need the aspect correction
+const ASPECT = 3 / 2;
+const distance = (u: number, v: number, cu: number, cv: number): number => Math.hypot((u - cu) * ASPECT, v - cv);
+
+type Artwork = { name: string; draw: (u: number, v: number) => Rgb };
+
+/** A window of light on a plaster wall, one mullion, a floor shadow. */
+const morningWindow: Artwork = {
+  name: 'morning-window',
+  draw: (u, v) => {
+    let colour = mixRgb([240, 231, 217], [200, 181, 161], v * 0.85);
+    const acrossX = smoothstep(0.17, 0.195, u) * (1 - smoothstep(0.705, 0.73, u));
+    const acrossY = smoothstep(0.10, 0.125, v) * (1 - smoothstep(0.82, 0.85, v));
+    colour = mixRgb(colour, [248, 241, 229], acrossX * acrossY * 0.9);
+    const mullion = 1 - smoothstep(0.004, 0.009, Math.abs(u - 0.44));
+    colour = mixRgb(colour, [184, 163, 144], mullion * 0.55);
+    const shadow = smoothstep(0.68, 0.76, v + (u - 0.5) * 0.1);
+    colour = mixRgb(colour, [172, 152, 134], shadow * 0.6);
+    return colour;
+  },
+};
+
+/** Water, a low sun and a headland. */
+const quietHarbour: Artwork = {
+  name: 'quiet-harbour',
+  draw: (u, v) => {
+    const horizon = 0.57;
+    if (v < horizon) {
+      let sky = mixRgb([224, 230, 229], [194, 207, 209], v / horizon);
+      const sun = 1 - smoothstep(0.045, 0.07, distance(u, v, 0.66, 0.39));
+      sky = mixRgb(sky, [246, 243, 233], sun * 0.8);
+      const ridge = 0.475 + 0.016 * Math.sin(u * 9) + 0.01 * Math.sin(u * 23 + 1);
+      const land = smoothstep(ridge - 0.003, ridge + 0.003, v) * (1 - smoothstep(0.30, 0.40, u));
+      sky = mixRgb(sky, [148, 162, 164], land * 0.9);
+      return sky;
+    }
+    const depth = (v - horizon) / (1 - horizon);
+    let water = mixRgb([148, 167, 169], [92, 113, 117], depth);
+    const ripple = Math.sin((v - horizon) * 160 + Math.sin(u * 7) * 1.6) * 0.5 + 0.5;
+    water = mixRgb(water, [176, 189, 189], ripple * 0.12 * (1 - depth));
+    const sunPath = (1 - smoothstep(0.015, 0.10, Math.abs(u - 0.66))) * (1 - smoothstep(0, 0.55, depth));
+    water = mixRgb(water, [236, 233, 220], sunPath * 0.3);
+    return water;
+  },
+};
+
+/** Three ridgelines stepping back into the distance. */
+const oliveGrove: Artwork = {
+  name: 'olive-grove',
+  draw: (u, v) => {
+    let colour = mixRgb([230, 234, 219], [206, 214, 190], v);
+    const hills: { base: number; amp: number; phase: number; tone: Rgb }[] = [
+      { base: 0.5, amp: 0.035, phase: 0.7, tone: [176, 190, 160] },
+      { base: 0.64, amp: 0.05, phase: 1.9, tone: [138, 157, 120] },
+      { base: 0.79, amp: 0.04, phase: 3.1, tone: [100, 121, 88] },
+    ];
+    for (const hill of hills) {
+      const ridge =
+        hill.base + hill.amp * Math.sin(u * Math.PI * 1.6 + hill.phase) + hill.amp * 0.4 * Math.sin(u * 7 + hill.phase * 2);
+      const cover = smoothstep(ridge - 0.005, ridge + 0.005, v);
+      colour = mixRgb(colour, hill.tone, cover);
+    }
+    return colour;
+  },
+};
+
+/** An arcade of four arches, each one step deeper in tone. */
+const clayArches: Artwork = {
+  name: 'clay-and-salt',
+  draw: (u, v) => {
+    let colour = mixRgb([236, 217, 206], [206, 171, 156], v * 0.8);
+    // the floor the arches stand on
+    colour = mixRgb(colour, [196, 165, 150], smoothstep(0.858, 0.87, v) * 0.55);
+    const tones: Rgb[] = [
+      [216, 180, 162],
+      [192, 147, 126],
+      [168, 120, 100],
+      [141, 97, 81],
+    ];
+    for (let index = 0; index < tones.length; index++) {
+      const centre = 0.155 + index * 0.23;
+      const halfWidth = 0.075;
+      const springLine = 0.34 + index * 0.022;
+      const floorLine = 0.86;
+      const dx = Math.abs(u - centre) * ASPECT;
+      const insideArch =
+        v > springLine
+          ? 1 - smoothstep(halfWidth - 0.003, halfWidth + 0.003, dx)
+          : 1 - smoothstep(halfWidth - 0.003, halfWidth + 0.003, Math.hypot(dx, v - springLine));
+      const shape = insideArch * (1 - smoothstep(floorLine - 0.003, floorLine + 0.003, v));
+      colour = mixRgb(colour, tones[index] as Rgb, shape * 0.92);
+    }
+    return colour;
+  },
+};
+
+/** A low sun behind soft horizontal bands. */
+const lateSun: Artwork = {
+  name: 'late-sun',
+  draw: (u, v) => {
+    let colour = mixRgb([244, 231, 206], [213, 178, 133], v);
+    const band = Math.floor(v * 9) % 2 === 0;
+    colour = mixRgb(colour, band ? [250, 241, 219] : [205, 175, 137], 0.14);
+    const halo = 1 - smoothstep(0.16, 0.32, distance(u, v, 0.5, 0.6));
+    colour = mixRgb(colour, [249, 238, 212], halo * 0.3);
+    const sun = 1 - smoothstep(0.115, 0.15, distance(u, v, 0.5, 0.6));
+    colour = mixRgb(colour, [252, 242, 218], sun * 0.85);
+    return colour;
+  },
+};
+
+/** A quiet grid of tone panels with one accent square. */
+const coldLinen: Artwork = {
+  name: 'cold-linen',
+  draw: (u, v) => {
+    let colour = mixRgb([236, 236, 234], [213, 216, 217], v);
+    const columns = 4;
+    const rows = 3;
+    const column = Math.floor(u * columns);
+    const row = Math.floor(v * rows);
+    const localU = u * columns - column;
+    const localV = v * rows - row;
+    const gap = 0.055;
+    const cell =
+      smoothstep(gap, gap + 0.02, localU) *
+      (1 - smoothstep(1 - gap - 0.02, 1 - gap, localU)) *
+      smoothstep(gap, gap + 0.02, localV) *
+      (1 - smoothstep(1 - gap - 0.02, 1 - gap, localV));
+    const tone: Rgb = (column + row) % 2 === 0 ? [227, 229, 228] : [203, 208, 209];
+    colour = mixRgb(colour, tone, cell * 0.9);
+    if (column === 2 && row === 1) {
+      colour = mixRgb(colour, [122, 142, 125], cell * 0.88);
+    }
+    return colour;
+  },
+};
+
+const seedArtworks: Artwork[] = [morningWindow, quietHarbour, oliveGrove, clayArches, lateSun, coldLinen];
+
+/** Draw one artwork into a PNG buffer, with grain and a soft vignette on top. */
+const renderArtwork = (artwork: Artwork, width: number, height: number, seed: number): Buffer => {
   const stride = width * 3 + 1;
   const raw = Buffer.alloc(stride * height);
-  const lightX = width * (0.3 + 0.4 * hash(seed, 7, 11));
-  const lightY = height * (0.25 + 0.3 * hash(seed, 13, 17));
-  const maxDistance = Math.hypot(width, height);
 
   for (let y = 0; y < height; y++) {
     const rowStart = y * stride;
     raw[rowStart] = 0;
+    const v = (y + 0.5) / height;
     for (let x = 0; x < width; x++) {
-      const t = (x / width) * 0.35 + (y / height) * 0.65;
-      const light = 1 - Math.min(1, Math.hypot(x - lightX, y - lightY) / (maxDistance * 0.75));
-      const grain = (hash(x, y, seed) - 0.5) * 6;
-      const mix = t * 0.82 + light * 0.18;
+      const u = (x + 0.5) / width;
+      const base = artwork.draw(u, v);
+      const grain = (hash(x, y, seed) - 0.5) * 9;
+      const vignette = 1 - 0.16 * (Math.hypot(u - 0.5, v - 0.5) ** 2) * 2;
       const offset = rowStart + 1 + x * 3;
-      for (let channel = 0; channel < 3; channel++) {
-        const value = from[channel]! + (to[channel]! - from[channel]!) * mix + grain;
-        raw[offset + channel] = Math.max(0, Math.min(255, Math.round(value)));
-      }
+      raw[offset] = clampChannel(base[0] * vignette + grain);
+      raw[offset + 1] = clampChannel(base[1] * vignette + grain);
+      raw[offset + 2] = clampChannel(base[2] * vignette + grain);
     }
   }
 
@@ -110,25 +254,15 @@ const gradientPng = (width: number, height: number, from: Rgb, to: Rgb, seed: nu
   ]);
 };
 
-const seedImages: { name: string; from: Rgb; to: Rgb }[] = [
-  { name: 'morning-window', from: [231, 219, 202], to: [168, 143, 120] },
-  { name: 'quiet-harbour', from: [206, 216, 214], to: [104, 129, 133] },
-  { name: 'olive-grove', from: [222, 226, 205], to: [116, 134, 104] },
-  { name: 'clay-and-salt', from: [235, 214, 202], to: [163, 112, 93] },
-  { name: 'late-sun', from: [240, 226, 199], to: [190, 158, 118] },
-  { name: 'cold-linen', from: [230, 230, 228], to: [140, 146, 150] },
-];
-
 const ensureImages = (): Record<string, string> => {
   const folder = resolve(uploadsRoot(), 'seed');
   mkdirSync(folder, { recursive: true });
   const paths: Record<string, string> = {};
-  seedImages.forEach((image, index) => {
-    const file = resolve(folder, `${image.name}.png`);
-    if (!existsSync(file)) {
-      writeFileSync(file, gradientPng(1200, 800, image.from, image.to, index + 1));
-    }
-    paths[image.name] = `/uploads/seed/${image.name}.png`;
+  seedArtworks.forEach((artwork, index) => {
+    const file = resolve(folder, `${artwork.name}.png`);
+    // redraw every run, so changing the artwork refreshes existing seeds too
+    writeFileSync(file, renderArtwork(artwork, 1200, 800, index + 1));
+    paths[artwork.name] = `/uploads/seed/${artwork.name}.png`;
   });
   return paths;
 };
