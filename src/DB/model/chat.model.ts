@@ -1,6 +1,7 @@
 import { HydratedDocument, model, models, Schema, Types } from "mongoose";
 
 export  interface IMessage{
+_id?:Types.ObjectId
 content:string
 createdBy:Types.ObjectId
 createdAt?:Date

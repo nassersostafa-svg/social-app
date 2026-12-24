@@ -6,6 +6,7 @@ import * as Validators from "./chat.validation";
 import { ChatService } from "./chat.service";
 const router=Router({mergeParams:true})
 const chatService:ChatService=new ChatService()
+router.get("/conversations",authentication(),chatService.conversations)
 router.get("/",authentication(),validation(Validators.getChat),chatService.getChat)
 router.get("/group/:groupId",authentication(),validation(Validators.getChatgroup),chatService.getChatgroup)
 router.post("/group",authentication(),validation(Validators.createGroup),chatService.createGroup)

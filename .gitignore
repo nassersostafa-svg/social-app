@@ -1,3 +1,31 @@
+# dependencies
 node_modules
+
+# compiled output
+dist
+build
+
+# env files
 .env
-.env.development
+.env.*
+!.env.example
+
+# runtime uploads
+uploads/*
+
+# logs
+logs
+*.log
+npm-debug.log*
+
+# OS / editors
+.DS_Store
+.idea
+.vscode/*
+
+# frontend
+frontend/node_modules
+frontend/dist
+
+# temp
+.tmp

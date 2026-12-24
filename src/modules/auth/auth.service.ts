@@ -5,7 +5,7 @@ import {  providerEnm, UserModel } from '../../DB/model/User.model';
 import { BadReauest, ConflictException, Notfound } from '../../utils/response/error.response';
 import { UserRepository } from '../../DB/repository/user.reository';
 import { CompareHash, generateHash } from '../../utils/security/hash.security';
-import { emailEvent } from '../../utils/event/email.event';
+import { emailEvent, mailConfigured } from '../../utils/event/email.event';
 import { generateNumberOtp } from '../../utils/otp';
 import { createLoginCredentaails } from '../../utils/security/token.security';
   import {OAuth2Client,type TokenPayload}from 'google-auth-library';
@@ -37,7 +37,6 @@ class AuthenticationService{
         
      
            let {firstName,lastName,email,password}:ISignupBody=req.body
-            console.log({firstName,lastName,email,password})
             const checkUserExist=await this.userModel.findOne({
                 filter:{email},
                 select:"email"
@@ -54,14 +53,14 @@ class AuthenticationService{
         if(!user){
             throw new BadReauest("fail")
         }
-       emailEvent.emit("confirmEmail",{
-            to:email,
-          otp
-        })
-            // throw new BadReauest("Fail in auth",400);
+            // The user model's post-save hook sends the confirmation code.
+            // Without SMTP the code is only logged, so local development gets it back here.
             return res.status(201).json({
                 message:"User created successfully",
-                data:{user}
+                data:{
+                    user,
+                    ...(mailConfigured()?{}:{devOtp:String(otp)})
+                }
             })
         }
         login=async(req:Request,res:Response):Promise<Response>=>{
@@ -199,7 +198,7 @@ emailEvent.emit("resetPassword",{
 })
             return res.status(200).json({
                 message:"Done",
-               
+                ...(mailConfigured()?{}:{devOtp:String(otp)})
             })
 
 

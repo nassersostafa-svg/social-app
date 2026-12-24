@@ -45,5 +45,9 @@
     "noUncheckedSideEffectImports": true,
     "moduleDetection": "force",
     "skipLibCheck": true,
-  }
+  },
+
+  // the API lives in src/; the React app has its own tsconfig
+  "include": ["src"],
+  "exclude": ["node_modules", "dist", "frontend"]
 }

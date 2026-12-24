@@ -16,6 +16,8 @@ import { FriendRequestModel } from "../../DB/model/friendRequest.model";
 import { Types } from "mongoose";
 import { BadReauest, ConflictException, Notfound } from "../../utils/response/error.response"
 import { CHatModel } from './../../DB/model/chat.model';
+import { storedPath } from "../../utils/multer/cloud.multer";
+import { postAvailability } from "../post/post.service";
 import { ChatRepository } from "../../DB/repository/chat.repository";
  
 
@@ -31,7 +33,10 @@ import { ChatRepository } from "../../DB/repository/chat.repository";
 
     profile=async(req:Request,res:Response):Promise<Response>=>{
            
-        const profile=await this.userModel.findOne({filter:{_id:req.user?._id}})
+        const profile=await this.userModel.findOne({
+            filter:{_id:req.user?._id},
+            select:"-password -confrimEmailOtp -resetPasswordOtp -changeCredentialTime"
+        })
         if(!profile){
             throw new Notfound("profile not found")
         }
@@ -60,6 +65,16 @@ import { ChatRepository } from "../../DB/repository/chat.repository";
                 return createdById === me ? sendTo : createdBy;
             })
             .filter(Boolean);
+   const requests = await this.friendRequestModel.find({
+        filter: {
+            sendTo: req.user?._id,
+            acceptedAt: { $exists: false }
+        },
+        options: {
+            populate: [{ path: "createdBy", select: "firstName lastName profileImage" }]
+        }
+   });
+
    const groups = await this.CHatModel.find({
     filter: {
         participants: { $in: [req.user?._id as Types.ObjectId] },
@@ -71,7 +86,8 @@ import { ChatRepository } from "../../DB/repository/chat.repository";
             date:{
                 user: profile,
                 friends: friends,
-                groups: groups
+                groups: groups,
+                requests: requests
             }
         })
     }
@@ -87,16 +103,43 @@ import { ChatRepository } from "../../DB/repository/chat.repository";
         })
     }
     profileImage=async(req:Request,res:Response):Promise<Response>=>{
-           
-            // const key=await uploadFile({
-            //     file:req.file as Express.Multer.File,
-            //     path:`users/${req.decoded?._id}`
-            // })
+            const path=storedPath(req.file as Express.Multer.File|undefined,"avatars")
+            if(!path){
+                throw new BadReauest("an image file is required")
+            }
+            const user=await this.userModel.findOneAndUpdate({
+                filter:{_id:req.user?._id},
+                update:{profileImage:path},
+                options:{new:true,select:"-password -confrimEmailOtp -resetPasswordOtp -changeCredentialTime"}
+            })
+            if(!user){
+                throw new Notfound("user not found")
+            }
         return res.json({
             message:"Done",
-            date:{
-             file:req.file
-            }
+            data:{user}
+        })
+    }
+
+    publicProfile=async(req:Request,res:Response):Promise<Response>=>{
+        const {userId}=req.params as unknown as {userId:Types.ObjectId}
+        if(!Types.ObjectId.isValid(userId)){
+            throw new Notfound("Invalid user id")
+        }
+        const user=await this.userModel.findOne({
+            filter:{_id:userId},
+            select:"firstName lastName profileImage createdAt"
+        })
+        if(!user){
+            throw new Notfound("user not found")
+        }
+        const posts=await this.postModel.find({
+            filter:{createdBy:new Types.ObjectId(userId),freezedAt:{$exists:false},$or:postAvailability(req)},
+            options:{sort:{createdAt:-1},limit:50,populate:[{path:"createdBy",select:"firstName lastName profileImage"}]}
+        })
+        return res.json({
+            message:"Done",
+            data:{user,posts}
         })
     }
     logout=async(req:Request,res:Response):Promise<Response>=>{

@@ -9,11 +9,13 @@ export const validation =(schema:SchemaType)=>{
 
     return(req:Request,res:Response,next:NextFunction):Response|NextFunction=>{
 const errors:{key:KetReqType,issue:{path:string|number|symbol|undefined,message:string}[]}[]=[]
+        // files uploaded with the request are the post/comment attachments
+        const files = Array.isArray(req.files) ? req.files : req.file ? [req.file] : []
+        if (files.length && req.body) {
+            req.body.attachments = files.map((file) => file.filename)
+        }
         for(const key of Object.keys(schema)as KetReqType[]){
             if(!schema[key])continue
-            if(req.file){
-                req.body.attachments=req.file
-            }
             const validationResult=schema[key]?.safeParse(req[key]);
             if(!validationResult.success){
                 errors.push({key,issue:validationResult.error.issues.map(issue=>{
@@ -22,6 +24,9 @@ const errors:{key:KetReqType,issue:{path:string|number|symbol|undefined,message:
                         message:issue.message
                     }
                 })})
+            } else if (key === 'body' && validationResult.data && typeof validationResult.data === 'object') {
+                // keep zod's defaults and coercion in the request
+                req.body = validationResult.data
             }
         }
         if(errors.length){

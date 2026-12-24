@@ -22,15 +22,10 @@ async findOneChat({
   page?: number | "all",
   size?: number | undefined,
 }): Promise<HydratedDocument<TDocument> | null> {
-  let decsCount: number | undefined = undefined;
-  let pages: number | undefined = undefined;
-
   if (page !== "all") {
     const limit = Math.floor(size && size > 0 ? size : 5);
     const currentPage = Math.max(1, Number(page));
 
-    decsCount = await this.model.countDocuments(filter);
-    pages = Math.ceil(decsCount / limit);
 
     if (options) {
       options.limit = limit;

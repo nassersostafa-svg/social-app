@@ -47,8 +47,11 @@ export class PostRepository extends DataBaseRepository<TDocument>{
               
             for(let doc of docs){
               const comments = await this.commentModel.find({
-                filter:{postId:doc._id,commentId:{$exists:false}},
-                options:{populate:[{path:"reply"}]}
+                filter:{postId:doc._id,commentId:{$exists:false},freezedAt:{$exists:false}},
+                options:{populate:[
+                  {path:"createdBy",select:"firstName lastName profileImage"},
+                  {path:"reply",populate:{path:"createdBy",select:"firstName lastName profileImage"}}
+                ]}
               });
               resault.push({post:doc,comments});
             }
@@ -60,8 +63,11 @@ export class PostRepository extends DataBaseRepository<TDocument>{
               
             for(let doc =await cursor.next(); doc!=null; doc=await cursor.next()){
               const comments = await this.commentModel.find({
-                filter:{postId:doc._id,commentId:{$exists:false}},
-                options:{populate:[{path:"reply"}]}
+                filter:{postId:doc._id,commentId:{$exists:false},freezedAt:{$exists:false}},
+                options:{populate:[
+                  {path:"createdBy",select:"firstName lastName profileImage"},
+                  {path:"reply",populate:{path:"createdBy",select:"firstName lastName profileImage"}}
+                ]}
               });
              resault.push({post:doc,comments});
             }

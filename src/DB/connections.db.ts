@@ -6,12 +6,13 @@ const connectDB=async():Promise<void>=>{
     serverSelectionTimeoutMS:3000
   })
   await UserModel.syncIndexes()
-  console.log(result.models);
-    console.log("DB CONNECTED");
-  
+  console.log(`DB CONNECTED (${Object.keys(result.models).length} models)`);
+
     }catch(error){
         console.log("DB CONNECTION ERROR",error);
-        
+        // the API is useless without a database, so fail loudly instead of
+        // serving requests that all return empty results
+        throw error
     }
 }
 export default connectDB

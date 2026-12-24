@@ -69,7 +69,18 @@ const userSchema=new Schema<IUser>({
 
 },{
     timestamps:true,
-    toJSON:{virtuals:true},
+    toJSON:{
+      virtuals:true,
+      // never let a hash leave the API
+      transform:(_doc:unknown,ret:Record<string,unknown>)=>{
+        delete ret.password
+        delete ret.confrimEmailOtp
+        delete ret.resetPasswordOtp
+        delete ret.changeCredentialTime
+        delete ret.__v
+        return ret
+      }
+    },
     toObject:{virtuals:true}
 })
 

@@ -62,7 +62,7 @@ export const getSignature=async(signatureLevel:SignatureLevelEnum=SignatureLevel
 switch(signatureLevel){
     case SignatureLevelEnum.System:
         signature.access_signature=process.env.ACCESS_SYSYEM_TOKEN_SIGNATURE as string;
-        signature.refresh_signature=process.env.REFRESH_USER_TOKEN_SIGNATURE as string;
+        signature.refresh_signature=process.env.REFRESH_SYSYEM_TOKEN_SIGNATURE as string;
         break;
         default:
       signature.access_signature=process.env.ACCESS_USER_TOKEN_SIGNATURE as string;
@@ -121,7 +121,7 @@ const user =await userModel.findOne({
 if(!user){
     throw new BadReauest("not register acc")
 }
-if(user.changeCredentialTime?.getTime()||0>decoded.iat*1000){
+if((user.changeCredentialTime?.getTime() ?? 0) > decoded.iat*1000){
     throw new UnauthorizedException("invalid or old login credentials")
 }
 return {user ,decoded}
@@ -129,10 +129,10 @@ return {user ,decoded}
 
 export const createRevokeToken=async(decoded:JwtPayload):Promise<HTokenDocument>=>{
     const  tokenModel=new TokenRepository(TokenModel)
-   const [result]=  await tokenModel.create({
+   const [result]=  await tokenModel.createMany({
                     data:[{
                         jti:decoded?.jti as string,
-                        expiresIn:decoded?.iat as number+Number(process.env.REFRESH_TOKEN_EXPIRES_IN),
+                        expiresIn:(decoded?.iat ?? 0)+Number(process.env.REFRESH_TOKEN_EXPIRES_IN),
                         userId:decoded?._id,
                     }]
                 })||[]

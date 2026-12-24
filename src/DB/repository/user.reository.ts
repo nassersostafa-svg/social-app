@@ -22,7 +22,7 @@ async creaeUser({
     options?:CreateOptions
 }):Promise<HydratedDocument<IUser>[]| undefined> {
 
-const [user]=await this.create({data,options})||[]
+const [user]=await this.createMany({data,options})||[]
 if(!user){
     throw new BadReauest("fail to create this user")
 }
